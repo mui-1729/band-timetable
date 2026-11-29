@@ -14,7 +14,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "band-timetable"
+      "database_name": "band-timetable",
+      "database_id": "42a250d1-53b5-4155-9a3e-d4bcf4795660"
     }
   ]
 }
