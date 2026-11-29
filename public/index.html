@@ -118,16 +118,22 @@
       </section>
 
       <section id="timetable" class="days-stack" aria-label="タイムテーブル" hidden>
+        <p id="drag-help" class="drag-help no-print" hidden>左の持ち手をドラッグし、線が出た位置で離してください。</p>
         <div id="days-container" class="days-stack"></div>
       </section>
 
       <section id="sharing" class="panel no-print" aria-label="保存と共有" hidden>
         <div class="controls">
-          <button id="save" class="btn btn-primary" type="button" hidden>保存して共有リンクを作る</button>
+          <button id="save" class="btn btn-primary" type="button" hidden>共有リンクを作る</button>
           <button id="reload" class="btn btn-secondary" type="button" hidden>最新を読み込む</button>
         </div>
 
         <p id="message" class="notice" role="status"></p>
+        <p id="sync-status" class="notice" role="status"></p>
+        <div id="sync-choices" class="controls" hidden>
+          <button id="use-mine" class="btn btn-primary" type="button">自分の変更を反映</button>
+          <button id="use-latest" class="btn btn-secondary" type="button">最新の変更を採用</button>
+        </div>
 
         <div id="links" class="links-stack" hidden>
           <div class="link-row">

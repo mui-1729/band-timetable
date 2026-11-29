@@ -41,6 +41,10 @@ body {
   min-height: 100vh;
 }
 
+html {
+  overscroll-behavior-y: none;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -637,12 +641,7 @@ textarea {
 
 /* Day timetable panel */
 .day-panel {
-  transition: border-color 120ms ease, box-shadow 120ms ease;
-}
-
-.day-panel.drop-into {
-  border-color: var(--drop);
-  box-shadow: 0 0 0 1px var(--drop);
+  position: relative;
 }
 
 .day-head {
@@ -771,8 +770,9 @@ textarea {
   justify-content: center;
   width: 1.25rem;
   height: 1.75rem;
-  color: #9ca3af;
+  color: var(--ink-muted);
   flex-shrink: 0;
+  touch-action: none;
 }
 
 .drag-handle:hover {
@@ -846,7 +846,6 @@ textarea {
 /* Drag & drop */
 [data-reorder] {
   cursor: grab;
-  touch-action: none;
   user-select: none;
 }
 
@@ -858,12 +857,53 @@ textarea {
   opacity: 0.4;
 }
 
-.band-list > li.drop-before {
-  box-shadow: 0 -2px 0 0 var(--drop);
+.drag-help {
+  display: none;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.85rem;
 }
 
-.band-list > li.drop-after {
-  box-shadow: 0 2px 0 0 var(--drop);
+.drop-marker {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  display: flex;
+  height: 0;
+  align-items: center;
+  justify-content: flex-end;
+  border-top: 3px solid var(--drop);
+  pointer-events: none;
+}
+
+.drop-marker[data-side="before"] { top: -2px; }
+.drop-marker[data-side="after"] { bottom: -2px; }
+.drop-marker[data-side="empty"] { inset: auto 1rem 0.6rem; }
+
+.drop-marker > span {
+  padding: 0.1rem 0.45rem;
+  border-radius: 1rem;
+  background: var(--drop);
+  color: white;
+  font-size: 0.75rem;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .drag-help { display: block; }
+  .band-lead[data-reorder] { cursor: auto; }
+  .drag-handle {
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--subtle);
+    cursor: grab;
+  }
+
+  .drag-handle svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
 }
 
 /* Sharing */

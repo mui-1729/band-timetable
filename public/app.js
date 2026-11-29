@@ -3,6 +3,9 @@ import {
   formatTime, groupBands, minuteValue, parseGrid, resolveBands, scheduleSlots,
   validateSchedule, validateTimetable,
 } from "./timetable.js";
+import { LiveTimetable } from "./live.js";
+import { sameTimetableValue } from "./reconcile.js";
+import { dropSlot, edgeScroll } from "./drag.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -21,15 +24,22 @@ const controls = {
   timetable: byId("timetable"), daysContainer: byId("days-container"),
   sharing: byId("sharing"), save: byId("save"), reload: byId("reload"),
   message: byId("message"), links: byId("links"), shareLink: byId("share-link"),
+  syncStatus: byId("sync-status"), syncChoices: byId("sync-choices"),
+  useMine: byId("use-mine"), useLatest: byId("use-latest"),
+  dragHelp: byId("drag-help"),
 };
 
 const dayButtons = [...document.querySelectorAll("[data-days]")];
 const importTabs = [...document.querySelectorAll("[data-import-tab]")];
 const importPanels = [...document.querySelectorAll("[data-import-panel]")];
+const compactDrag = matchMedia("(max-width: 640px)");
+const dropMarker = element("span", undefined, "drop-marker");
+dropMarker.setAttribute("aria-hidden", "true");
+dropMarker.append(element("span", "ここに移動"));
 
 const fragment = new URLSearchParams(location.hash.slice(1));
 let shareId = fragment.get("s");
-let revision = 0;
+let live;
 let ready = !shareId;
 let busy = false;
 let dirty = false;
@@ -118,9 +128,14 @@ for (const tab of importTabs) {
 async function request(path, { method = "GET", data } = {}) {
   const headers = {};
   if (data !== undefined) headers["Content-Type"] = "application/json";
-  const response = await fetch(path, { method, headers, body: data === undefined ? undefined : JSON.stringify(data) });
+  const response = await fetch(path, {
+    method, headers, signal: AbortSignal.timeout?.(15_000),
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? "通信に失敗しました。");
+  if (!response.ok) {
+    throw Object.assign(new Error(result.error ?? "通信に失敗しました。"), { status: response.status, payload: result });
+  }
   return result;
 }
 
@@ -131,11 +146,12 @@ function shareUrl() {
 }
 
 function syncTargetDaySelect() {
+  controls.targetDayField.hidden = days.length === 1;
+  if (controls.targetDay.options.length === days.length) return;
   const previous = Number(controls.targetDay.value || 0);
   const options = days.map((_, index) => new Option((index + 1) + "日目", String(index)));
   controls.targetDay.replaceChildren(...options);
   controls.targetDay.value = String(Math.min(previous, days.length - 1));
-  controls.targetDayField.hidden = days.length === 1;
 }
 
 function renderShell() {
@@ -144,14 +160,16 @@ function renderShell() {
   controls.editor.hidden = !ready;
   controls.timetable.hidden = !ready;
   controls.sharing.hidden = false;
-  controls.save.hidden = !ready;
-  controls.save.textContent = shareId ? "変更を保存" : "保存して共有リンクを作る";
+  controls.save.hidden = !ready || Boolean(shareId);
   controls.reload.hidden = !shareId;
   controls.links.hidden = !ready || !shareId;
   controls.printButton.hidden = !ready || !hasBands;
+  controls.dragHelp.hidden = !hasBands;
   controls.fields.disabled = busy;
-  controls.save.disabled = busy || !hasBands || Boolean(shareId && !dirty);
+  controls.save.disabled = busy || !hasBands;
   controls.reload.disabled = busy;
+  controls.useMine.disabled = busy;
+  controls.useLatest.disabled = busy;
   for (const btn of dayButtons) {
     btn.setAttribute("aria-pressed", String(Number(btn.dataset.days) === days.length));
     btn.disabled = busy || !ready;
@@ -168,11 +186,13 @@ function setBusy(value) {
   controls.daysContainer.querySelectorAll("button, input, select").forEach((field) => {
     field.disabled = value || field.dataset.edge === "true";
   });
+  if (!value) live?.resume();
 }
 
 function markChanged() {
   dirty = true;
-  renderShell();
+  if (live) live.changed();
+  else renderShell();
 }
 
 function currentTimetable() {
@@ -298,17 +318,15 @@ function renderDays() {
 
       const row = element("div", undefined, "band-row");
       const lead = element("div", undefined, "band-lead");
+      lead.dataset.reorder = "";
 
       const handle = element("span", undefined, "drag-handle");
-      handle.dataset.reorder = "";
       handle.title = "ドラッグで移動";
       handle.append(gripIcon());
 
       const order = element("span", String(index + 1), "band-order");
       const time = element("span", undefined, "slot");
-      time.dataset.reorder = "";
       const name = element("strong", band.name, "band-name");
-      name.dataset.reorder = "";
 
       lead.append(handle, order, time, name);
       row.append(lead);
@@ -453,62 +471,53 @@ function moveBand(fromDay, fromIndex, toDay, toIndex, direction) {
   return true;
 }
 
-function clearDrop() {
-  for (const node of controls.daysContainer.querySelectorAll(".drop-before, .drop-after, .is-dragging, .drop-into")) {
-    node.classList.remove("drop-before", "drop-after", "is-dragging", "drop-into");
-  }
-}
-
-function dropTarget(event) {
-  const hit = document.elementFromPoint(event.clientX, event.clientY);
-  const directRow = hit?.closest(".band-list > li");
-  if (directRow) {
-    const rect = directRow.getBoundingClientRect();
-    return {
-      type: "row",
-      row: directRow,
-      day: Number(directRow.dataset.day),
-      index: Number(directRow.dataset.index),
-      after: event.clientY > rect.top + rect.height / 2,
-    };
-  }
-
-  const panel = hit?.closest(".day-panel");
+function dropTarget(x, y, active) {
+  const panel = document.elementFromPoint(x, y)?.closest(".day-panel");
   if (!panel) return null;
   const day = Number(panel.dataset.day);
   const rows = [...panel.querySelectorAll(".band-list > li")];
-  if (!rows.length) return { type: "day", day, panel };
+  const centers = rows.map((row) => {
+    const rect = row.getBoundingClientRect();
+    return rect.top + rect.height / 2;
+  });
+  const slot = dropSlot(centers, y, active.day === day ? active.index : null);
+  if (!slot) return null;
+  return { day, index: slot.index, anchor: rows[slot.anchorIndex] ?? panel, side: slot.side };
+}
 
-  let nearest = null;
-  let bestDistance = Infinity;
-  for (const candidate of rows) {
-    const rect = candidate.getBoundingClientRect();
-    const distance = Math.abs(event.clientY - (rect.top + rect.height / 2));
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      nearest = candidate;
+function updateDragPreview() {
+  if (!drag?.moved) return;
+  drag.frame = undefined;
+  const { x, y } = drag;
+  const scroll = edgeScroll(y, innerHeight);
+  const previousScroll = scrollY;
+  if (scroll) window.scrollBy(0, scroll);
+
+  const target = dropTarget(x, y, drag);
+  if (target?.anchor !== drag.target?.anchor || target?.side !== drag.target?.side) {
+    dropMarker.remove();
+    if (target) {
+      dropMarker.dataset.side = target.side;
+      target.anchor.append(dropMarker);
     }
+    drag.target = target;
   }
-  const rect = nearest.getBoundingClientRect();
-  return {
-    type: "row",
-    row: nearest,
-    day,
-    index: Number(nearest.dataset.index),
-    after: event.clientY > rect.top + rect.height / 2,
-  };
+  if (scrollY !== previousScroll) drag.frame = requestAnimationFrame(updateDragPreview);
 }
 
 controls.daysContainer.addEventListener("pointerdown", (event) => {
-  const handle = event.target.closest("[data-reorder]");
-  if (!handle || busy || drag || event.button !== 0) return;
-  const row = handle.closest("li");
+  const lead = event.target.closest("[data-reorder]");
+  if (!lead || busy || drag || !event.isPrimary || event.button !== 0) return;
+  if ((event.pointerType === "touch" || compactDrag.matches) && !event.target.closest(".drag-handle")) return;
+  const row = lead.closest("li");
   drag = {
     day: Number(row.dataset.day),
     index: Number(row.dataset.index),
     row,
     pointer: event.pointerId,
     startY: event.clientY,
+    x: event.clientX,
+    y: event.clientY,
     moved: false,
   };
   controls.daysContainer.setPointerCapture(event.pointerId);
@@ -516,40 +525,32 @@ controls.daysContainer.addEventListener("pointerdown", (event) => {
 
 controls.daysContainer.addEventListener("pointermove", (event) => {
   if (!drag || drag.pointer !== event.pointerId || busy) return;
-  if (Math.abs(event.clientY - drag.startY) >= 5) drag.moved = true;
-  if (!drag.moved) return;
-  clearDrop();
-  drag.row.classList.add("is-dragging");
-  const target = dropTarget(event);
-  if (!target) return;
-  if (target.type === "day") {
-    target.panel.classList.add("drop-into");
-  } else {
-    target.row.classList.add(target.after ? "drop-after" : "drop-before");
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  if (!drag.moved) {
+    if (Math.abs(drag.y - drag.startY) < 5) return;
+    drag.moved = true;
+    drag.row.classList.add("is-dragging");
   }
+  if (drag.frame === undefined) drag.frame = requestAnimationFrame(updateDragPreview);
 });
 
-controls.daysContainer.addEventListener("pointerup", (event) => {
+function finishDrag(event) {
   if (!drag || drag.pointer !== event.pointerId) return;
-  const { day: fromDay, index: fromIndex, moved, startY } = drag;
+  const active = drag;
+  const target = event.type === "pointerup" && active.moved
+    ? dropTarget(event.clientX, event.clientY, active) : null;
   drag = undefined;
-  clearDrop();
-  const target = moved || Math.abs(event.clientY - startY) >= 5 ? dropTarget(event) : null;
-  if (!target) return;
-  if (target.type === "day") {
-    moveBand(fromDay, fromIndex, target.day, 0);
-  } else {
-    const insertion = target.index + Number(target.after);
-    const toIndex = fromDay === target.day ? insertion - Number(fromIndex < insertion) : insertion;
-    moveBand(fromDay, fromIndex, target.day, toIndex);
-  }
-});
+  if (active.frame !== undefined) cancelAnimationFrame(active.frame);
+  active.row.classList.remove("is-dragging");
+  dropMarker.remove();
+  if (target) moveBand(active.day, active.index, target.day, target.index);
+  live?.resume();
+}
 
-controls.daysContainer.addEventListener("lostpointercapture", (event) => {
-  if (drag?.pointer !== event.pointerId) return;
-  drag = undefined;
-  clearDrop();
-});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  controls.daysContainer.addEventListener(type, finishDrag);
+}
 
 function resetDuplicateCheck() {
   duplicateGroups = [];
@@ -715,18 +716,58 @@ controls.duplicateForm.addEventListener("submit", (event) => {
 
 controls.printButton.addEventListener("click", () => window.print());
 
+function replaceSharedDraft(schedule) {
+  const active = document.activeElement;
+  const day = active?.closest(".day-panel")?.dataset.day;
+  const label = active?.getAttribute("aria-label");
+  const target = Number(controls.targetDay.value || 0);
+  if (!controls.duplicateForm.hidden && !sameTimetableValue(days[target]?.bands, schedule.days[target]?.bands)) {
+    resetDuplicateCheck();
+    importStatus("取り込み先が更新されました。もう一度重複を確認してください。");
+  }
+  days = structuredClone(schedule.days);
+  renderDays();
+  if (day === undefined || !label) return;
+  const panel = controls.daysContainer.querySelector('.day-panel[data-day="' + day + '"]');
+  const matchingField = [...(panel?.querySelectorAll("input, select, button") ?? [])]
+    .find((field) => field.getAttribute("aria-label") === label);
+  matchingField?.focus({ preventScroll: true });
+}
+
+function startLiveSharing(initial) {
+  live = new LiveTimetable(shareId, initial, {
+    request,
+    readDraft: currentTimetable,
+    replaceDraft: replaceSharedDraft,
+    isPaused: () => busy || Boolean(drag),
+    onState: ({ dirty: hasDraft, saving, conflict, error }) => {
+      dirty = hasDraft;
+      controls.dirtyBadge.textContent = conflict ? "変更が競合" : "未保存";
+      controls.syncChoices.hidden = !conflict;
+      const text = conflict
+        ? "同じ項目が同時に変更されました。残す変更を選んでください。"
+        : error || (saving ? "自動保存中…" : dirty ? "自動保存待ち…" : "共有中 · 自動保存");
+      if (controls.syncStatus.textContent !== text) {
+        setBanner(controls.syncStatus, text, conflict || error ? "error" : "");
+      }
+      renderShell();
+    },
+  });
+  live.start();
+}
+
 async function loadShare() {
   setBusy(true);
   message("読み込み中…");
   try {
     const result = await request("/api/schedules/" + encodeURIComponent(shareId));
     const timetable = validateTimetable(result.schedule);
-    days = timetable.days;
-    revision = result.revision;
+    days = structuredClone(timetable.days);
     ready = true;
     dirty = false;
     message("");
     renderDays();
+    startLiveSharing({ schedule: timetable, revision: result.revision });
   } catch (error) {
     message(error.message, "error");
   } finally {
@@ -735,27 +776,26 @@ async function loadShare() {
 }
 
 controls.reload.addEventListener("click", () => {
-  if (dirty && !confirm("保存していない変更を破棄して、共有中の内容を読み込みますか？")) return;
-  void loadShare();
+  if (live) void live.refresh(true);
+  else if (!busy) void loadShare();
 });
 
+controls.useMine.addEventListener("click", () => live?.resolve("local"));
+controls.useLatest.addEventListener("click", () => live?.resolve("remote"));
+window.addEventListener("online", () => { if (live) void live.refresh(true); });
+
 controls.save.addEventListener("click", async () => {
-  if (busy) return;
+  if (busy || shareId) return;
   setBusy(true);
   message("保存中…");
   try {
     const schedule = currentTimetable();
-    if (shareId) {
-      const result = await request("/api/schedules/" + shareId, { method: "PUT", data: { schedule, revision } });
-      revision = result.revision;
-    } else {
-      const result = await request("/api/schedules", { method: "POST", data: { schedule } });
-      shareId = result.id;
-      revision = result.revision;
-      history.replaceState(null, "", shareUrl());
-    }
+    const result = await request("/api/schedules", { method: "POST", data: { schedule } });
+    shareId = result.id;
+    history.replaceState(null, "", shareUrl());
     dirty = false;
-    message("保存しました。");
+    message("");
+    startLiveSharing({ schedule, revision: result.revision });
   } catch (error) {
     message(error.message, "error");
   } finally {

@@ -118,12 +118,16 @@ async function createSchedule(request, db) {
   return json({ id, revision: 1 }, 201);
 }
 
-async function sharedSchedule(request, db, id) {
+async function readSchedule(db, id) {
+  const entry = await db.prepare("SELECT schedule, revision FROM schedules WHERE id = ?").bind(id).first();
+  if (!entry) throw new RequestError(404, "共有タイムテーブルが見つかりません。");
+  return { schedule: validateTimetable(JSON.parse(entry.schedule)), revision: entry.revision };
+}
+
+async function sharedSchedule(request, env, ctx, id) {
+  const db = env.DB;
   if (request.method === "GET") {
-    const entry = await db.prepare("SELECT schedule, revision FROM schedules WHERE id = ?")
-      .bind(id).first();
-    if (!entry) throw new RequestError(404, "共有タイムテーブルが見つかりません。");
-    return json({ schedule: validateTimetable(JSON.parse(entry.schedule)), revision: entry.revision });
+    return json(await readSchedule(db, id));
   }
 
   const body = await jsonBody(request);
@@ -132,20 +136,43 @@ async function sharedSchedule(request, db, id) {
   if (!Number.isSafeInteger(revision) || revision < 1) throw new RequestError(400, "保存する版を確認できません。");
   const result = await db.prepare("UPDATE schedules SET schedule = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
     .bind(JSON.stringify(schedule), id, revision).run();
-  if (result.meta.changes === 1) return json({ revision: revision + 1 });
-  const entry = await db.prepare("SELECT id FROM schedules WHERE id = ?").bind(id).first();
+  if (result.meta.changes === 1) {
+    const snapshot = { schedule, revision: revision + 1 };
+    const publish = async () => {
+      await env.TIMETABLE_ROOMS.getByName(id).publish(snapshot);
+    };
+    ctx.waitUntil(publish().catch((error) => console.warn("Timetable broadcast failed", error)));
+    return json({ revision: snapshot.revision });
+  }
+  const latest = await readSchedule(db, id);
+  return json({ error: "ほかのユーザーが同時に変更しました。", ...latest }, 409);
+}
+
+async function subscribe(request, env, id) {
+  const origin = request.headers.get("Origin");
+  if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+    throw new RequestError(426, "WebSocket接続が必要です。");
+  }
+  if (origin && origin !== new URL(request.url).origin) {
+    throw new RequestError(403, "このページからは接続できません。");
+  }
+  const entry = await env.DB.prepare("SELECT id FROM schedules WHERE id = ?").bind(id).first();
   if (!entry) throw new RequestError(404, "共有タイムテーブルが見つかりません。");
-  throw new RequestError(409, "他のユーザーが保存しました。再読み込みすると最新の内容が表示されます。");
+  return await env.TIMETABLE_ROOMS.getByName(id).fetch(request);
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     try {
       if (pathname === "/api/import" && request.method === "POST") return await importSheet(request);
       if (pathname === "/api/schedules" && request.method === "POST") return await createSchedule(request, env.DB);
-      const id = pathname.match(/^\/api\/schedules\/([^/]+)$/)?.[1];
-      if (id && KEY_PATTERN.test(id) && ["GET", "PUT"].includes(request.method)) return await sharedSchedule(request, env.DB, id);
+      const match = pathname.match(/^\/api\/schedules\/([^/]+)(\/live)?$/);
+      if (match && KEY_PATTERN.test(match[1])) {
+        const [, id, live] = match;
+        if (live && request.method === "GET") return await subscribe(request, env, id);
+        if (!live && ["GET", "PUT"].includes(request.method)) return await sharedSchedule(request, env, ctx, id);
+      }
       return json({ error: "ページが見つかりません。" }, 404);
     } catch (error) {
       if (error instanceof RequestError) return json({ error: error.message }, error.status);
