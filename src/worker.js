@@ -1,4 +1,4 @@
-import { MAX_INPUT_BYTES, validateSchedule } from "../public/timetable.js";
+import { MAX_INPUT_BYTES, validateTimetable } from "../public/timetable.js";
 
 const KEY_PATTERN = /^[0-9a-f]{32}$/;
 const HEADERS = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -101,50 +101,40 @@ async function importSheet(request) {
 
 function checkedSchedule(value) {
   try {
-    const schedule = validateSchedule(value);
-    if (!schedule.bands.length) throw new Error("共有するバンドを1組以上登録してください。");
-    return schedule;
+    const timetable = validateTimetable(value);
+    const totalBands = timetable.days.reduce((sum, day) => sum + day.bands.length, 0);
+    if (!totalBands) throw new Error("共有するバンドを1組以上登録してください。");
+    return timetable;
   } catch (error) {
     throw new RequestError(400, error.message);
   }
 }
 
-async function digest(key) {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
-  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
 async function createSchedule(request, db) {
   const schedule = checkedSchedule((await jsonBody(request))?.schedule);
   const id = crypto.randomUUID().replaceAll("-", "");
-  const editKey = crypto.randomUUID().replaceAll("-", "");
-  await db.prepare("INSERT INTO schedules (id, edit_hash, schedule) VALUES (?, ?, ?)")
-    .bind(id, await digest(editKey), JSON.stringify(schedule)).run();
-  return json({ id, editKey, revision: 1 }, 201);
+  await db.prepare("INSERT INTO schedules (id, edit_hash, schedule) VALUES (?, '', ?)")
+    .bind(id, JSON.stringify(schedule)).run();
+  return json({ id, revision: 1 }, 201);
 }
 
 async function sharedSchedule(request, db, id) {
-  const editKey = request.headers.get("authorization")?.match(/^Bearer ([0-9a-f]{32})$/)?.[1];
-  const editHash = editKey ? await digest(editKey) : "";
-
   if (request.method === "GET") {
-    const entry = await db.prepare("SELECT schedule, revision, edit_hash = ? AS editable FROM schedules WHERE id = ?")
-      .bind(editHash, id).first();
+    const entry = await db.prepare("SELECT schedule, revision FROM schedules WHERE id = ?")
+      .bind(id).first();
     if (!entry) throw new RequestError(404, "共有タイムテーブルが見つかりません。");
-    return json({ schedule: JSON.parse(entry.schedule), revision: entry.revision, editable: Boolean(entry.editable) });
+    return json({ schedule: validateTimetable(JSON.parse(entry.schedule)), revision: entry.revision });
   }
 
-  if (!editKey) throw new RequestError(403, "保存には編集用リンクが必要です。");
   const body = await jsonBody(request);
   const schedule = checkedSchedule(body?.schedule);
   const revision = body.revision;
   if (!Number.isSafeInteger(revision) || revision < 1) throw new RequestError(400, "保存する版を確認できません。");
-  const result = await db.prepare("UPDATE schedules SET schedule = ?, revision = revision + 1 WHERE id = ? AND edit_hash = ? AND revision = ?")
-    .bind(JSON.stringify(schedule), id, editHash, revision).run();
+  const result = await db.prepare("UPDATE schedules SET schedule = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
+    .bind(JSON.stringify(schedule), id, revision).run();
   if (result.meta.changes === 1) return json({ revision: revision + 1 });
-  const entry = await db.prepare("SELECT edit_hash = ? AS editable FROM schedules WHERE id = ?").bind(editHash, id).first();
+  const entry = await db.prepare("SELECT id FROM schedules WHERE id = ?").bind(id).first();
   if (!entry) throw new RequestError(404, "共有タイムテーブルが見つかりません。");
-  if (!entry.editable) throw new RequestError(403, "保存には有効な編集用リンクが必要です。");
   throw new RequestError(409, "他のユーザーが保存しました。再読み込みすると最新の内容が表示されます。");
 }
 

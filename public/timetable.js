@@ -1,5 +1,6 @@
 export const MAX_INPUT_BYTES = 250_000;
 export const MAX_BANDS = 200;
+export const MAX_DAYS = 3;
 export const MAX_DURATION = 720;
 export const MAX_NAME_LENGTH = 120;
 export const DEFAULT_DURATION = 30;
@@ -39,6 +40,24 @@ export function validateSchedule(value) {
     return { name, duration: minuteValue(band.duration, 1, MAX_DURATION) };
   });
   return { start: value.start, changeover, bands };
+}
+
+export function validateTimetable(value) {
+  if (!value || typeof value !== "object") {
+    throw new Error("タイムテーブルの形式が正しくありません。");
+  }
+  const rawDays = Array.isArray(value.days) ? value.days : [value];
+  if (rawDays.length < 1 || rawDays.length > MAX_DAYS) {
+    throw new Error(`日数は1〜${MAX_DAYS}日で設定してください。`);
+  }
+  let totalBands = 0;
+  const days = rawDays.map((day) => {
+    const validated = validateSchedule(day);
+    totalBands += validated.bands.length;
+    return validated;
+  });
+  if (totalBands > MAX_BANDS) throw new Error(`登録できるバンドは合計${MAX_BANDS}組までです。`);
+  return { days };
 }
 
 export function scheduleSlots(schedule) {

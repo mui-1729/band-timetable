@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { columnDefaults, formatTime, groupBands, parseGrid, resolveBands, scheduleSlots, validateSchedule } from "../public/timetable.js";
+import { columnDefaults, formatTime, groupBands, parseGrid, resolveBands, scheduleSlots, validateSchedule, validateTimetable } from "../public/timetable.js";
 import { googleExportUrl } from "../src/worker.js";
 
 test("CSV preserves quoted band names and the original duplicate rows", () => {
@@ -60,4 +60,29 @@ test("Google URL import preserves the selected tab and supports published links"
     "https://docs.google.com/spreadsheets/d/e/sample-published-id/pub?output=csv&gid=7",
   );
   assert.throws(() => googleExportUrl("https://example.com/spreadsheets/d/sample-sheet-id/edit"), /Google/);
+});
+
+test("multi-day timetables support 1 to 3 days and normalize legacy single-day schedules", () => {
+  const legacy = validateTimetable({ start: "13:00", changeover: 10, bands: [{ name: "夜風", duration: 30 }] });
+  assert.equal(legacy.days.length, 1);
+  assert.equal(legacy.days[0].bands[0].name, "夜風");
+
+  const threeDays = validateTimetable({
+    days: [
+      { start: "13:00", changeover: 10, bands: [{ name: "夜風", duration: 30 }] },
+      { start: "11:00", changeover: 15, bands: [{ name: "青空", duration: 25 }] },
+      { start: "12:00", changeover: 5, bands: [] },
+    ],
+  });
+  assert.equal(threeDays.days.length, 3);
+  assert.equal(threeDays.days[1].start, "11:00");
+
+  assert.throws(() => validateTimetable({
+    days: [
+      { start: "13:00", changeover: 10, bands: [] },
+      { start: "13:00", changeover: 10, bands: [] },
+      { start: "13:00", changeover: 10, bands: [] },
+      { start: "13:00", changeover: 10, bands: [] },
+    ],
+  }), /1〜3日/);
 });
