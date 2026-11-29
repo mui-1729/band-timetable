@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>バンドタイムテーブル</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>バンドタイムテーブル</h1>
+    <p id="mode" hidden></p>
+    <section id="editor" hidden aria-label="タイムテーブルの編集">
+      <fieldset id="editor-fields">
+        <legend>設定</legend>
+        <div class="controls">
+          <label>開始時刻 <input id="start" type="time" value="13:00" required></label>
+          <label>転換時間（分） <input id="changeover" type="number" min="0" max="720" value="10" required></label>
+        </div>
+        <details id="import-panel">
+          <summary>バンドを取り込む</summary>
+          <form id="url-form">
+            <label for="sheet-url">GoogleスプレッドシートのURL</label>
+            <div class="controls">
+              <input id="sheet-url" type="url" placeholder="https://docs.google.com/spreadsheets/…" required>
+              <button>URLから読み込む</button>
+            </div>
+          </form>
+          <p>URLで読み込めるのは、リンクから閲覧できるシートです。アクセス制限がある場合は、セルを貼り付けるかCSVを選んでください。</p>
+          <label for="paste">Googleシートからコピーしたセル</label>
+          <textarea id="paste" rows="3" placeholder="バンド名と演奏時間の列を貼り付け"></textarea>
+          <div class="controls">
+            <button id="read-paste" type="button">貼り付けを読み込む</button>
+            <label>CSVファイル <input id="file" type="file" accept=".csv,text/csv"></label>
+          </div>
+          <div id="import-options" hidden>
+            <p id="input-summary"></p>
+            <div class="controls">
+              <label>バンド名の列 <select id="name-column"></select></label>
+              <label>演奏時間の列 <select id="duration-column"></select></label>
+              <label><input id="has-header" type="checkbox"> 先頭行は見出し</label>
+              <label>演奏時間が空欄の場合（分） <input id="default-duration" type="number" min="1" max="720" value="30"></label>
+              <button id="check" type="button">重複を確認</button>
+            </div>
+            <form id="duplicate-form" hidden>
+              <div id="duplicate-options"></div>
+              <button>選んだ行で取り込む</button>
+            </form>
+          </div>
+          <p id="import-message" role="status"></p>
+        </details>
+      </fieldset>
+    </section>
+    <section id="timetable" aria-labelledby="timetable-heading" hidden>
+      <h2 id="timetable-heading">タイムテーブル</h2>
+      <p id="empty">バンドを取り込むと、ここに表示されます。</p>
+      <ol id="bands"></ol>
+      <p id="end"></p>
+    </section>
+    <section id="sharing" aria-labelledby="sharing-heading" hidden>
+      <h2 id="sharing-heading">保存と共有</h2>
+      <div class="controls">
+        <button id="save" hidden>保存して共有リンクを作る</button>
+        <button id="reload" hidden>最新の内容を読み込む</button>
+      </div>
+      <p id="message" role="status"></p>
+      <div id="links" hidden>
+        <label for="view-link">閲覧用リンク</label>
+        <div class="controls"><input id="view-link" readonly><button data-copy="view-link">コピー</button></div>
+        <div id="edit-link-group" hidden>
+          <label for="edit-link">編集用リンク</label>
+          <div class="controls"><input id="edit-link" readonly><button data-copy="edit-link">コピー</button></div>
+          <p>編集用リンクを知っている人は保存できます。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
