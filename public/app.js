@@ -1,6 +1,6 @@
 import {
   DEFAULT_DURATION, MAX_DURATION, MAX_INPUT_BYTES, columnDefaults, formatTime, groupBands,
-  minuteValue, parseGrid, scheduleSlots, validateSchedule,
+  minuteValue, parseGrid, resolveBands, scheduleSlots, validateSchedule,
 } from "./timetable.js";
 
 const byId = (id) => document.getElementById(id);
@@ -314,14 +314,14 @@ controls.check.addEventListener("click", () => {
       defaultDuration: controls.defaultDuration.value,
     });
     const duplicates = duplicateGroups.filter((group) => group.length > 1);
-    for (const [index, group] of duplicates.entries()) {
+    for (const group of duplicates) {
       const fieldset = element("fieldset");
       fieldset.append(element("legend", "「" + group[0].name + "」はどの行を使いますか？"));
       for (const row of group) {
         const choice = element("label", undefined, "duplicate-choice");
         const radio = element("input");
         radio.type = "radio";
-        radio.name = "duplicate-" + index;
+        radio.name = "duplicate-" + group[0].number;
         radio.value = row.number;
         radio.required = true;
         choice.append(radio, " " + row.number + "行目　" + row.name + "（" + row.duration + "分）", row.context ? "　" + row.context : "");
@@ -340,13 +340,9 @@ controls.check.addEventListener("click", () => {
 
 controls.duplicateForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const values = new FormData(controls.duplicateForm);
-  let index = 0;
-  const chosen = duplicateGroups.map((group) => group.length === 1
-    ? group[0]
-    : group.find((row) => String(row.number) === values.get("duplicate-" + index++)));
-  if (!chosen.length || chosen.includes(undefined)) return;
-  bands = chosen.sort((a, b) => a.number - b.number).map(({ name, duration }) => ({ name, duration }));
+  const chosen = resolveBands(duplicateGroups, new FormData(controls.duplicateForm));
+  if (!chosen) return;
+  bands = chosen;
   markChanged();
   renderBands();
   resetDuplicateCheck();

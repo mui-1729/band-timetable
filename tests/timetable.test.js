@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { columnDefaults, formatTime, groupBands, parseGrid, scheduleSlots, validateSchedule } from "../public/timetable.js";
+import { columnDefaults, formatTime, groupBands, parseGrid, resolveBands, scheduleSlots, validateSchedule } from "../public/timetable.js";
 import { googleExportUrl } from "../src/worker.js";
 
 test("CSV preserves quoted band names and the original duplicate rows", () => {
@@ -21,6 +21,15 @@ test("pasted Sheet cells preserve blank columns and allow choosing the band colu
   const groups = groupBands(rows, { ...columns, defaultDuration: 30 });
   assert.deepEqual(groups.map(([band]) => [band.name, band.duration]), [["夜風", 25], ["Band, Inc.", 15]]);
   assert.throws(() => groupBands(rows, { ...columns, duration: 1, defaultDuration: 30 }), /別の列/);
+});
+
+test("duplicate resolution retains the selected later row in each group", () => {
+  const rows = parseGrid("バンド名,演奏時間\nAlpha,10\nBeta,15\nSolo,30\nＡＬＰＨＡ,35\nＢＥＴＡ,40");
+  const groups = groupBands(rows, { ...columnDefaults(rows[0]), defaultDuration: 30 });
+  assert.equal(resolveBands(groups, new Map([["duplicate-2", "5"]])), null);
+  assert.deepEqual(resolveBands(groups, new Map([["duplicate-2", "5"], ["duplicate-3", "6"]])), [
+    { name: "Solo", duration: 30 }, { name: "ＡＬＰＨＡ", duration: 35 }, { name: "ＢＥＴＡ", duration: 40 },
+  ]);
 });
 
 test("changing the running order recalculates every slot and the day rollover", () => {

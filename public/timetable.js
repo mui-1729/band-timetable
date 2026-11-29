@@ -137,3 +137,13 @@ export function groupBands(rows, { name, duration, hasHeader, defaultDuration })
   if (groups.size > MAX_BANDS) throw new Error(`登録できるバンドは${MAX_BANDS}組までです。`);
   return [...groups.values()];
 }
+
+export function resolveBands(groups, choices) {
+  const chosen = groups.map((group) => {
+    if (group.length === 1) return group[0];
+    const rowNumber = choices.get("duplicate-" + group[0].number);
+    return group.find((row) => String(row.number) === rowNumber);
+  });
+  if (!chosen.length || chosen.includes(undefined)) return null;
+  return chosen.sort((a, b) => a.number - b.number).map(({ name, duration }) => ({ name, duration }));
+}
