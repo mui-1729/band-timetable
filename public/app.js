@@ -28,7 +28,7 @@ let dirty = false;
 let bands = [];
 let inputRows = [];
 let duplicateGroups = [];
-let dragIndex;
+let drag;
 
 function element(tag, content, className) {
   const node = document.createElement(tag);
@@ -116,13 +116,13 @@ function renderBands() {
   const items = bands.map((band, index) => {
     const item = element("li");
     item.dataset.index = index;
-    item.draggable = editable;
     const row = element("div", undefined, "band-row");
-    row.append(
-      element("span", undefined, "slot"),
-      element("strong", band.name, "band-name"),
-    );
+    const time = element("span", undefined, "slot");
+    const name = element("strong", band.name, "band-name");
+    row.append(time, name);
     if (editable) {
+      time.dataset.reorder = "";
+      name.dataset.reorder = "";
       const label = element("label", "演奏（分） ");
       const duration = element("input");
       duration.type = "number";
@@ -184,44 +184,45 @@ function clearDrop() {
 }
 
 function dropPosition(event) {
-  const row = event.target.closest("li[data-index]");
-  if (!row || dragIndex === undefined || busy) return null;
+  const row = document.elementFromPoint(event.clientX, event.clientY)?.closest("#bands > li");
+  if (!row) return null;
   const rect = row.getBoundingClientRect();
   return { row, index: Number(row.dataset.index), after: event.clientY > rect.top + rect.height / 2 };
 }
 
-controls.bands.addEventListener("dragstart", (event) => {
-  const row = event.target.closest("li[data-index]");
-  if (!row || !editable || busy || event.target.closest("input, button")) {
-    event.preventDefault();
-    return;
-  }
-  dragIndex = Number(row.dataset.index);
-  event.dataTransfer.setData("text/plain", String(dragIndex));
-  event.dataTransfer.effectAllowed = "move";
+controls.bands.addEventListener("pointerdown", (event) => {
+  const handle = event.target.closest("[data-reorder]");
+  if (!handle || !editable || busy || drag || event.button !== 0) return;
+  const index = Number(handle.closest("li").dataset.index);
+  drag = { index, pointer: event.pointerId, startY: event.clientY, moved: false };
+  controls.bands.setPointerCapture(event.pointerId);
 });
 
-controls.bands.addEventListener("dragover", (event) => {
+controls.bands.addEventListener("pointermove", (event) => {
+  if (!drag || drag.pointer !== event.pointerId || busy) return;
+  if (Math.abs(event.clientY - drag.startY) >= 5) drag.moved = true;
+  if (!drag.moved) return;
   clearDrop();
   const position = dropPosition(event);
   if (!position) return;
-  event.preventDefault();
-  event.dataTransfer.dropEffect = "move";
   position.row.classList.add(position.after ? "drop-after" : "drop-before");
 });
 
-controls.bands.addEventListener("drop", (event) => {
-  const position = dropPosition(event);
-  if (!position) return;
-  event.preventDefault();
+controls.bands.addEventListener("pointerup", (event) => {
+  if (!drag || drag.pointer !== event.pointerId) return;
+  const { index, moved, startY } = drag;
+  drag = undefined;
   clearDrop();
+  const position = moved || Math.abs(event.clientY - startY) >= 5
+    ? dropPosition(event) : null;
+  if (!position) return;
   const insertion = position.index + Number(position.after);
-  moveBand(dragIndex, insertion - Number(dragIndex < insertion));
-  dragIndex = undefined;
+  moveBand(index, insertion - Number(index < insertion));
 });
 
-controls.bands.addEventListener("dragend", () => {
-  dragIndex = undefined;
+controls.bands.addEventListener("lostpointercapture", (event) => {
+  if (drag?.pointer !== event.pointerId) return;
+  drag = undefined;
   clearDrop();
 });
 

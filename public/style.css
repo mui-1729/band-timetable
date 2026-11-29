@@ -22,7 +22,7 @@ textarea { display: block; width: 100%; }
 .band-row { display: flex; flex-wrap: wrap; gap: .35rem .75rem; align-items: center; }
 .slot { font-variant-numeric: tabular-nums; min-width: 7.5rem; }
 .band-name { flex: 1 1 10rem; overflow-wrap: anywhere; }
-[draggable=true] .band-name, [draggable=true] .slot { cursor: grab; }
+[data-reorder] { cursor: grab; touch-action: none; user-select: none; }
 .drop-before { box-shadow: 0 -3px #234fba; }
 .drop-after { box-shadow: 0 3px #234fba; }
 .duplicate-choice { display: block; overflow-wrap: anywhere; }
