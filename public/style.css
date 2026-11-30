@@ -793,12 +793,54 @@ textarea {
   flex-shrink: 0;
 }
 
-.band-name {
+.band-name-cell {
   flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.band-name {
+  max-width: 100%;
+  padding: 0.2rem 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
   font-size: 0.98rem;
   font-weight: 600;
   color: var(--ink);
   overflow-wrap: anywhere;
+  text-align: start;
+  text-decoration: underline dotted var(--ink-muted);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.band-name:disabled {
+  cursor: default;
+}
+
+.rename-dialog {
+  width: min(24rem, calc(100% - 1.5rem));
+  color: var(--ink);
+}
+
+.rename-dialog::backdrop {
+  background: rgb(17 24 39 / 45%);
+}
+
+.rename-dialog h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.08rem;
+}
+
+.rename-dialog .textarea {
+  width: 100%;
+  font-size: 16px;
+}
+
+.rename-dialog .controls {
+  justify-content: flex-end;
+  margin-top: 0.75rem;
 }
 
 .band-actions {
@@ -942,7 +984,7 @@ textarea {
     white-space: normal;
   }
 
-  .band-name {
+  .band-name-cell {
     flex-basis: 100%;
     padding-left: 0.2rem;
   }
@@ -955,6 +997,10 @@ textarea {
 
 /* Print */
 @media print {
+  .band-name {
+    text-decoration: none;
+  }
+
   html,
   body {
     background: #ffffff;

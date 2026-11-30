@@ -145,5 +145,19 @@
       </section>
     </main>
   </div>
+  <dialog id="rename-dialog" class="rename-dialog panel no-print" aria-labelledby="rename-title">
+    <form id="rename-form">
+      <h2 id="rename-title">バンド名を変更</h2>
+      <label class="field" for="rename-input">
+        バンド名
+        <textarea id="rename-input" class="textarea" rows="2" aria-describedby="rename-error" autofocus></textarea>
+      </label>
+      <p id="rename-error" class="notice" role="status"></p>
+      <div class="controls">
+        <button id="rename-cancel" class="btn btn-secondary" type="button">キャンセル</button>
+        <button class="btn btn-primary" type="submit">変更する</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

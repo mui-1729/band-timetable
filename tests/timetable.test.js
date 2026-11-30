@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { columnDefaults, formatTime, groupBands, parseGrid, resolveBands, scheduleSlots, validateSchedule, validateTimetable } from "../public/timetable.js";
+import { bandKey, columnDefaults, formatTime, groupBands, MAX_NAME_LENGTH, parseGrid, resolveBands, scheduleSlots, validateBandName, validateSchedule, validateTimetable } from "../public/timetable.js";
 import { googleExportUrl } from "../src/worker.js";
+
+test("validates a renamed band against the other names on its day", () => {
+  const others = new Set([bandKey("Blue Sky")]);
+  assert.equal(validateBandName("  夜風  ", others), "夜風");
+  assert.throws(() => validateBandName("ＢＬＵＥ　ＳＫＹ", others), /重複/);
+  assert.throws(() => validateBandName("　 ", others), /文字で入力/);
+  assert.throws(() => validateBandName("あ".repeat(MAX_NAME_LENGTH + 1), others), /文字で入力/);
+});
 
 test("CSV preserves quoted band names and the original duplicate rows", () => {
   const rows = parseGrid('\uFEFFバンド名,演奏時間（分）,備考\r\n"THE, BAND",20,"メモ\nあり"\r\n\r\n"ｔｈｅ,ｂａｎｄ",35,変更\r\n夜風,,');

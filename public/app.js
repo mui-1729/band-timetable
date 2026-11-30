@@ -1,7 +1,7 @@
 import {
-  DEFAULT_DURATION, MAX_DAYS, MAX_DURATION, MAX_INPUT_BYTES, bandKey, columnDefaults,
+  DEFAULT_DURATION, MAX_DAYS, MAX_DURATION, MAX_INPUT_BYTES, MAX_NAME_LENGTH, bandKey, columnDefaults,
   formatTime, groupBands, minuteValue, parseGrid, resolveBands, scheduleSlots,
-  validateSchedule, validateTimetable,
+  validateBandName, validateSchedule, validateTimetable,
 } from "./timetable.js";
 import { LiveTimetable } from "./live.js";
 import { sameTimetableValue } from "./reconcile.js";
@@ -26,6 +26,8 @@ const controls = {
   syncStatus: byId("sync-status"), syncChoices: byId("sync-choices"),
   useMine: byId("use-mine"), useLatest: byId("use-latest"),
   dragHelp: byId("drag-help"),
+  renameDialog: byId("rename-dialog"), renameForm: byId("rename-form"),
+  renameInput: byId("rename-input"), renameError: byId("rename-error"), renameCancel: byId("rename-cancel"),
 };
 
 const dayButtons = [...document.querySelectorAll("[data-days]")];
@@ -46,6 +48,7 @@ let days = [{ start: "13:00", changeover: 10, bands: [] }];
 let inputRows = [];
 let duplicateGroups = [];
 let drag;
+let renaming;
 const copyTimers = new WeakMap();
 
 function element(tag, content, className) {
@@ -324,9 +327,16 @@ function renderDays() {
 
       const order = element("span", String(index + 1), "band-order");
       const time = element("span", undefined, "slot");
-      const name = element("strong", band.name, "band-name");
+      const name = element("button", band.name, "band-name");
+      name.type = "button";
+      name.disabled = busy;
+      name.setAttribute("aria-label", band.name + "の名前を変更");
+      name.setAttribute("aria-haspopup", "dialog");
+      name.addEventListener("click", () => openBandRename(dayIndex, index, name));
 
-      lead.append(handle, order, time, name);
+      const nameCell = element("div", undefined, "band-name-cell");
+      nameCell.append(name);
+      lead.append(handle, order, time, nameCell);
       row.append(lead);
 
       const actions = element("div", undefined, "band-actions");
@@ -397,6 +407,56 @@ function renderDays() {
   renderShell();
   for (let i = 0; i < days.length; i++) renderDayTimes(i);
 }
+
+function openBandRename(dayIndex, index, button) {
+  if (busy || drag || renaming) return;
+  renaming = { dayIndex, index, button };
+  controls.renameInput.value = days[dayIndex].bands[index].name;
+  setBanner(controls.renameError, "");
+  controls.renameInput.removeAttribute("aria-invalid");
+  controls.renameDialog.showModal();
+  controls.renameInput.select();
+}
+
+controls.renameInput.maxLength = MAX_NAME_LENGTH;
+controls.renameInput.addEventListener("input", () => {
+  setBanner(controls.renameError, "");
+  controls.renameInput.removeAttribute("aria-invalid");
+});
+
+controls.renameForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!renaming) return;
+  const { dayIndex, index } = renaming;
+  const { bands } = days[dayIndex];
+  const existingKeys = new Set(bands.filter((_, otherIndex) => index !== otherIndex).map(({ name }) => bandKey(name)));
+  let nextName;
+  try {
+    nextName = validateBandName(controls.renameInput.value, existingKeys);
+  } catch (error) {
+    setBanner(controls.renameError, error.message, "error");
+    controls.renameInput.setAttribute("aria-invalid", "true");
+    controls.renameInput.focus();
+    return;
+  }
+  if (nextName !== bands[index].name) {
+    bands[index].name = nextName;
+    markChanged();
+    renderDays();
+    renaming.button = controls.daysContainer.querySelector(
+      '.band-list[data-day="' + dayIndex + '"] > li[data-index="' + index + '"] .band-name',
+    );
+  }
+  controls.renameDialog.close();
+});
+
+controls.renameCancel.addEventListener("click", () => controls.renameDialog.close());
+controls.renameDialog.addEventListener("close", () => {
+  const button = renaming?.button;
+  renaming = undefined;
+  button?.focus({ preventScroll: true });
+  live?.resume();
+});
 
 function setDayCount(count) {
   if (busy || count < 1 || count > MAX_DAYS || count === days.length) return;
@@ -505,7 +565,7 @@ function updateDragPreview() {
 
 controls.daysContainer.addEventListener("pointerdown", (event) => {
   const lead = event.target.closest("[data-reorder]");
-  if (!lead || busy || drag || !event.isPrimary || event.button !== 0) return;
+  if (!lead || event.target.closest(".band-name") || busy || drag || !event.isPrimary || event.button !== 0) return;
   if ((event.pointerType === "touch" || compactDrag.matches) && !event.target.closest(".drag-handle")) return;
   const row = lead.closest("li");
   drag = {
@@ -737,7 +797,7 @@ function startLiveSharing(initial) {
     request,
     readDraft: currentTimetable,
     replaceDraft: replaceSharedDraft,
-    isPaused: () => busy || Boolean(drag),
+    isPaused: () => busy || Boolean(drag || renaming),
     onState: ({ dirty: hasDraft, conflict, error }) => {
       dirty = hasDraft;
       if (controls.syncChoices.hidden === conflict) controls.syncChoices.hidden = !conflict;

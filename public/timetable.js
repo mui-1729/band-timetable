@@ -9,6 +9,15 @@ export function bandKey(name) {
   return name.normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
 }
 
+export function validateBandName(value, existingKeys) {
+  const name = typeof value === "string" ? value.trim() : "";
+  if (!name || name.length > MAX_NAME_LENGTH) {
+    throw new Error("バンド名は1〜" + MAX_NAME_LENGTH + "文字で入力してください。");
+  }
+  if (existingKeys.has(bandKey(name))) throw new Error("「" + name + "」が重複しています。");
+  return name;
+}
+
 export function timeInMinutes(time) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error("開始時刻を入力してください。");
   const [hours, minutes] = time.split(":").map(Number);
@@ -32,11 +41,8 @@ export function validateSchedule(value) {
   if (value.bands.length > MAX_BANDS) throw new Error(`登録できるバンドは${MAX_BANDS}組までです。`);
   const names = new Set();
   const bands = value.bands.map((band) => {
-    const name = typeof band?.name === "string" ? band.name.trim() : "";
-    if (!name || name.length > MAX_NAME_LENGTH) throw new Error(`バンド名は1〜${MAX_NAME_LENGTH}文字で入力してください。`);
-    const key = bandKey(name);
-    if (names.has(key)) throw new Error(`「${name}」が重複しています。`);
-    names.add(key);
+    const name = validateBandName(band?.name, names);
+    names.add(bandKey(name));
     return { name, duration: minuteValue(band.duration, 1, MAX_DURATION) };
   });
   return { start: value.start, changeover, bands };
