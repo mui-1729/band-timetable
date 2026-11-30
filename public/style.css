@@ -73,7 +73,6 @@ html {
   margin-bottom: 1rem;
 }
 
-.topbar-left,
 .topbar-right {
   display: flex;
   align-items: center;
@@ -86,15 +85,6 @@ html {
   font-weight: 700;
   color: var(--ink);
   letter-spacing: -0.01em;
-}
-
-.status-tag {
-  font-size: 0.78rem;
-  color: var(--ink-muted);
-  padding: 0.1rem 0.5rem;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
 }
 
 /* Segmented control for 1 / 2 / 3 days */

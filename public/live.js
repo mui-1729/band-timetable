@@ -60,6 +60,10 @@ export class LiveTimetable {
     this.lastRefresh = Date.now();
     try {
       this.receive(await this.request(this.path));
+      if (!this.dirty && this.error) {
+        this.error = "";
+        this.report();
+      }
       if (manual) this.resume();
     } catch (error) {
       if (manual) {
@@ -79,13 +83,12 @@ export class LiveTimetable {
   }
 
   report() {
-    const { dirty, saving, conflict, error } = this;
-    this.onState({ dirty, saving, conflict, error });
+    const { dirty, conflict, error } = this;
+    this.onState({ dirty, conflict, error });
   }
 
   changed() {
     this.dirty = true;
-    this.error = "";
     this.report();
     this.queueSave(AUTOSAVE_DELAY, true);
   }
@@ -171,14 +174,13 @@ export class LiveTimetable {
     }
 
     this.saving = true;
-    this.error = "";
-    this.report();
     let retryDelay;
     try {
       const { revision } = await this.request(this.path, {
         method: "PUT", data: { schedule, revision: this.base.revision },
       });
       this.base = { schedule, revision };
+      this.error = "";
       try {
         this.dirty = !sameTimetableValue(this.readDraft(), schedule);
       } catch {

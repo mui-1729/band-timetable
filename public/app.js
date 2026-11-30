@@ -11,7 +11,6 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 const byId = (id) => document.getElementById(id);
 const controls = {
-  dirtyBadge: byId("dirty-badge"),
   printButton: byId("print-button"),
   editor: byId("editor"), fields: byId("editor-fields"), importPanel: byId("import-panel"),
   urlForm: byId("url-form"), sheetUrl: byId("sheet-url"), paste: byId("paste"), readPaste: byId("read-paste"),
@@ -156,7 +155,6 @@ function syncTargetDaySelect() {
 
 function renderShell() {
   const hasBands = totalBands() > 0;
-  controls.dirtyBadge.hidden = !ready || !dirty || !hasBands;
   controls.editor.hidden = !ready;
   controls.timetable.hidden = !ready;
   controls.sharing.hidden = false;
@@ -740,17 +738,15 @@ function startLiveSharing(initial) {
     readDraft: currentTimetable,
     replaceDraft: replaceSharedDraft,
     isPaused: () => busy || Boolean(drag),
-    onState: ({ dirty: hasDraft, saving, conflict, error }) => {
+    onState: ({ dirty: hasDraft, conflict, error }) => {
       dirty = hasDraft;
-      controls.dirtyBadge.textContent = conflict ? "変更が競合" : "未保存";
-      controls.syncChoices.hidden = !conflict;
+      if (controls.syncChoices.hidden === conflict) controls.syncChoices.hidden = !conflict;
       const text = conflict
         ? "同じ項目が同時に変更されました。残す変更を選んでください。"
-        : error || (saving ? "自動保存中…" : dirty ? "自動保存待ち…" : "共有中 · 自動保存");
+        : error;
       if (controls.syncStatus.textContent !== text) {
-        setBanner(controls.syncStatus, text, conflict || error ? "error" : "");
+        setBanner(controls.syncStatus, text, text ? "error" : "");
       }
-      renderShell();
     },
   });
   live.start();

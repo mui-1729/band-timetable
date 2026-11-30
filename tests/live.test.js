@@ -79,3 +79,34 @@ test("keeps a draft during a conflict and applies unrelated edits after resolvin
   assert.equal(latestState.conflict, false);
   assert.equal(editor.base.revision, 3);
 });
+
+test("keeps an autosave error visible until a retry succeeds", async (t) => {
+  const draft = structuredClone(snapshot.schedule);
+  draft.days[0].changeover = 12;
+  const retry = Promise.withResolvers();
+  let attempts = 0;
+  let paused = true;
+  const messages = [];
+  const editor = new LiveTimetable("test", snapshot, {
+    readDraft: () => structuredClone(draft),
+    isPaused: () => paused,
+    request: async () => {
+      if (++attempts === 1) throw new TypeError("Network failure");
+      return retry.promise;
+    },
+    onState: ({ error }) => { messages.push(error); },
+  });
+  t.after(() => clearTimeout(editor.saveTimer));
+
+  editor.changed();
+  paused = false;
+  await editor.save();
+  const warning = messages.at(-1);
+  assert.ok(warning);
+  const saving = editor.save();
+  assert.equal(messages.at(-1), warning);
+  retry.resolve({ revision: 2 });
+  await saving;
+  assert.deepEqual(messages, ["", warning, ""]);
+  assert.equal(editor.dirty, false);
+});
