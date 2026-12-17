@@ -9,6 +9,13 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <dialog id="poster" aria-label="タイムテーブル">
+    <div class="poster-tools">
+      <div id="poster-days"></div>
+      <form method="dialog"><button aria-label="閉じる" autofocus>×</button></form>
+    </div>
+    <div id="poster-list"></div>
+  </dialog>
   <div class="page">
     <header class="topbar">
       <h1>バンドタイムテーブル</h1>
@@ -18,6 +25,7 @@
           <button class="seg-btn" type="button" data-days="2" aria-pressed="false">2日</button>
           <button class="seg-btn" type="button" data-days="3" aria-pressed="false">3日</button>
         </div>
+        <button id="poster-button" class="btn btn-primary" type="button" hidden>スマホ表示</button>
         <button id="print-button" class="btn btn-text" type="button" hidden>印刷</button>
       </div>
     </header>

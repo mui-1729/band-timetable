@@ -165,6 +165,7 @@ function renderShell() {
   controls.reload.hidden = !shareId;
   controls.links.hidden = !ready || !shareId;
   controls.printButton.hidden = !ready || !hasBands;
+  byId("poster-button").hidden = controls.printButton.hidden;
   controls.dragHelp.hidden = !hasBands;
   controls.fields.disabled = busy;
   controls.save.disabled = busy || !hasBands;
@@ -774,6 +775,55 @@ controls.duplicateForm.addEventListener("submit", (event) => {
 
 controls.printButton.addEventListener("click", () => window.print());
 
+const poster = byId("poster");
+const posterList = byId("poster-list");
+let posterDay = 0;
+
+function fitPoster() {
+  if (!poster.open) return;
+  for (let size = 22; size >= 12; size--) {
+    posterList.style.fontSize = size + "px";
+    if (posterList.scrollHeight <= posterList.clientHeight) break;
+  }
+}
+
+function showPoster(index) {
+  const available = days.map((day, i) => i).filter(i => days[i].bands.length);
+  if (!available.length) return poster.close();
+  const previousDay = posterDay;
+  posterDay = available.includes(index) ? index : available[0];
+  let day;
+  try {
+    day = validateSchedule(days[posterDay]);
+  } catch (error) {
+    poster.close();
+    message(error.message, "error");
+    return;
+  }
+  const tabs = byId("poster-days");
+  tabs.replaceChildren();
+  if (days.length > 1) {
+    for (const i of available) {
+      const tab = element("button", (i + 1) + "日目");
+      tab.setAttribute("aria-pressed", String(i === posterDay));
+      tab.onclick = () => showPoster(i);
+      tabs.append(tab);
+    }
+  }
+  const scroll = poster.open && previousDay === posterDay ? posterList.scrollTop : 0;
+  posterList.replaceChildren(...scheduleSlots(day).map(({ start, end }, i) => {
+    const row = element("div", undefined, "poster-row");
+    row.append(element("span", formatTime(start) + "–" + formatTime(end)), element("strong", day.bands[i].name));
+    return row;
+  }));
+  if (!poster.open) poster.showModal();
+  fitPoster();
+  posterList.scrollTop = scroll;
+}
+
+byId("poster-button").onclick = () => showPoster(0);
+new ResizeObserver(fitPoster).observe(posterList);
+
 function replaceSharedDraft(schedule) {
   const active = document.activeElement;
   const day = active?.closest(".day-panel")?.dataset.day;
@@ -785,6 +835,7 @@ function replaceSharedDraft(schedule) {
   }
   days = structuredClone(schedule.days);
   renderDays();
+  if (poster.open) showPoster(posterDay);
   if (day === undefined || !label) return;
   const panel = controls.daysContainer.querySelector('.day-panel[data-day="' + day + '"]');
   const matchingField = [...(panel?.querySelectorAll("input, select, button") ?? [])]
